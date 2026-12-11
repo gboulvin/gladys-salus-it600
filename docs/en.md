@@ -1,6 +1,6 @@
 # Salus iT600
 
-Salus iT600 thermostats via gateway: temperature, setpoint, mode, plugs and shutters
+Control your Salus iT600 thermostats, smart plugs and roller shutters from Gladys, through the UGE600 gateway. Everything runs **locally**: no cloud account, nothing leaves your network.
 
 ## Installation
 
@@ -10,12 +10,26 @@ Salus iT600 thermostats via gateway: temperature, setpoint, mode, plugs and shut
 
 ## Configuration
 
-Open the **Configuration** tab of the integration and fill in the requested fields. Each field is explained on the screen. Save: the integration connects and shows its status.
+1. Give the UGE600 gateway a fixed IP address in your router, and enable its **Local WiFi mode** in the Salus app.
+2. In the **Configuration** tab, enter the **IP address** and the **EUID** printed under the gateway (16 characters). The EUID derives the key that encrypts the local API.
+3. Optionally change the refresh interval (60 seconds minimum).
+4. Click **Test the gateway connection**: it tells how many devices were found.
+5. In Gladys, open the integration's discovery tab and add the devices you want.
 
-## Usage
+## Devices
 
-The devices found by the integration show up in Gladys. You can add them to your dashboards and use them in your scenes.
+| Salus device                        | Gladys features                                                                                                 |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Thermostat (TH, RT, TRV, Quantum)   | Temperature, target temperature (0.5 °C steps), heating enabled (on = schedule, off = off), heating (read-only) |
+| Plug / relay (SP600, SPE600, SR600) | On/Off                                                                                                          |
+| Roller shutter (RS600)              | Position, 0 % closed to 100 % open                                                                              |
+
+## Scenes and dashboards
+
+- **Triggers**: _Heating started or stopped_ (variables: heating, temperature) and _Device offline_ (variable: name). Both can be filtered by device.
+- **Actions**: _Set a thermostat's target temperature_ (output: applied setpoint) and _Refresh the gateway now_ (output: devices read).
+- **Widget** _Salus overview_: gateway connection, number of devices, heating state, live room temperatures and a refresh button.
 
 ## Help
 
-A question or a problem? Ask on the [Gladys community forum](https://community.gladysassistant.com) or open an issue on the [GitHub repository](https://github.com/gboulvin/gladys-salus-it600/issues).
+A question or a problem? Ask on the [Gladys community forum](https://community.gladysassistant.com) or open an issue on the [GitHub repository](https://github.com/gboulvin/gladys-salus-it600/issues). Protocol reference: the [Home Assistant Salus integration](https://github.com/epoplavskis/homeassistant_salus).

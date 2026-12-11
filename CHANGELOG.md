@@ -13,5 +13,12 @@ the notes of the version's GitHub Release.
 ### Added
 
 - First version of the Salus iT600 integration, created from the Gladys JavaScript template.
+- Local connection to the UGE600 gateway (encrypted HTTP API): thermostats (temperature, setpoint, heating on/off, heating state), plugs/relays and roller shutters, discovered from the gateway and polled once a minute or at the chosen interval.
+- Scene triggers `heating_changed` and `device_offline`, scene actions `set_target_temperature` and `refresh_gateway`, dashboard widget `salus_overview`, and a "Test the gateway connection" button.
+- Descriptions and texts in English, French, German and Spanish; new cover image.
+
+### Removed
+
+- The demo devices, weather driver and demo scene entries of the template.
 
 [Unreleased]: https://github.com/gboulvin/gladys-salus-it600/commits/main
