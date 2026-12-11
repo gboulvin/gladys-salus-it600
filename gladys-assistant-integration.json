@@ -1,16 +1,18 @@
 {
   "manifest_version": 1,
   "type": "device",
-  "name": "Demo Devices Template",
+  "name": "Salus iT600",
   "description": {
-    "en": "Starter template showing sensors, a switch, a dimmable light and a smart plug.",
-    "fr": "Template de démarrage : capteurs, interrupteur, lampe variable et prise connectée."
+    "en": "Salus iT600 thermostats via gateway: temperature, setpoint, mode, plugs and shutters",
+    "fr": "Intégration Salus iT600 pour Gladys Assistant.",
+    "de": "Salus iT600-Integration für Gladys Assistant.",
+    "es": "Integración de Salus iT600 para Gladys Assistant."
   },
   "version": "1.0.0",
-  "docker_image": "ghcr.io/gladysassistant/integration-template-js:1.0.0",
+  "docker_image": "ghcr.io/gboulvin/gladys-salus-it600:1.0.0",
   "gladys_version": ">=5.1.0",
-  "cover_image": "https://raw.githubusercontent.com/GladysAssistant/integration-template-js/master/cover.png",
-  "categories": ["lighting", "security", "environment"],
+  "cover_image": "https://raw.githubusercontent.com/gboulvin/gladys-salus-it600/main/cover.png",
+  "categories": ["climate"],
   "transports": ["local", "cloud"],
   "config_schema": [
     {
