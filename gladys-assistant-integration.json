@@ -3,177 +3,322 @@
   "type": "device",
   "name": "Salus iT600",
   "description": {
-    "en": "Salus iT600 thermostats via gateway: temperature, setpoint, mode, plugs and shutters",
-    "fr": "Intégration Salus iT600 pour Gladys Assistant.",
-    "de": "Salus iT600-Integration für Gladys Assistant.",
-    "es": "Integración de Salus iT600 para Gladys Assistant."
+    "en": "Salus iT600 thermostats, plugs and shutters through the local gateway",
+    "fr": "Thermostats, prises et volets Salus iT600 via la passerelle, en local",
+    "de": "Salus iT600 Thermostate, Steckdosen und Rollläden über das lokale Gateway",
+    "es": "Termostatos, enchufes y persianas Salus iT600 mediante la pasarela local"
   },
   "version": "1.0.0",
   "docker_image": "ghcr.io/gboulvin/gladys-salus-it600:1.0.0",
   "gladys_version": ">=5.1.0",
   "cover_image": "https://raw.githubusercontent.com/gboulvin/gladys-salus-it600/main/cover.png",
   "categories": ["climate"],
-  "transports": ["local", "cloud"],
+  "transports": ["local"],
   "config_schema": [
     {
       "key": "intro",
       "type": "section",
-      "label": { "en": "Getting started", "fr": "Pour commencer" },
+      "label": {
+        "en": "Getting started",
+        "fr": "Pour commencer",
+        "de": "Erste Schritte",
+        "es": "Primeros pasos"
+      },
       "description": {
-        "en": "The demo weather station reads real data from the free Open-Meteo API: pick the coordinates to observe. No account, no API key.",
-        "fr": "La station météo de démonstration lit de vraies données via l'API gratuite Open-Meteo : choisissez les coordonnées à observer. Pas de compte, pas de clé d'API."
+        "en": "Enter the IP address and the EUID printed under your UGE600 gateway. In the gateway's local mode, everything stays on your network.",
+        "fr": "Saisissez l'adresse IP et l'EUID imprimé sous votre passerelle UGE600. Tout reste sur votre réseau local.",
+        "de": "Geben Sie die IP-Adresse und die unter Ihrem UGE600-Gateway aufgedruckte EUID ein. Alles bleibt in Ihrem lokalen Netzwerk.",
+        "es": "Introduzca la dirección IP y el EUID impreso bajo su pasarela UGE600. Todo permanece en su red local."
       },
       "links": [
         {
-          "url": "https://open-meteo.com/en/docs",
-          "label": { "en": "Open-Meteo documentation", "fr": "Documentation Open-Meteo" }
+          "url": "https://github.com/epoplavskis/homeassistant_salus",
+          "label": {
+            "en": "Home Assistant integration (protocol reference)",
+            "fr": "Intégration Home Assistant (référence du protocole)",
+            "de": "Home-Assistant-Integration (Protokollreferenz)",
+            "es": "Integración de Home Assistant (referencia del protocolo)"
+          }
         }
       ]
     },
     {
-      "key": "latitude",
-      "type": "number",
-      "label": { "en": "Latitude", "fr": "Latitude" },
-      "description": {
-        "en": "Latitude used for the demo weather sensor.",
-        "fr": "Latitude utilisée par le capteur météo de démonstration."
+      "key": "gateway_host",
+      "type": "string",
+      "label": {
+        "en": "Gateway IP address",
+        "fr": "Adresse IP de la passerelle",
+        "de": "IP-Adresse des Gateways",
+        "es": "Dirección IP de la pasarela"
       },
-      "placeholder": { "en": "e.g. 48.8566", "fr": "ex. 48.8566" },
+      "description": {
+        "en": "Local IP address of the UGE600 gateway (give it a fixed address in your router).",
+        "fr": "Adresse IP locale de la passerelle UGE600 (donnez-lui une adresse fixe dans votre box).",
+        "de": "Lokale IP-Adresse des UGE600-Gateways (im Router fest vergeben).",
+        "es": "Dirección IP local de la pasarela UGE600 (asígnele una fija en su router)."
+      },
+      "placeholder": {
+        "en": "e.g. 192.168.1.50",
+        "fr": "ex. 192.168.1.50",
+        "de": "z. B. 192.168.1.50",
+        "es": "p. ej. 192.168.1.50"
+      },
       "required": true,
-      "default": 48.8566,
-      "min": -90,
-      "max": 90
+      "default": ""
     },
     {
-      "key": "longitude",
-      "type": "number",
-      "label": { "en": "Longitude", "fr": "Longitude" },
-      "description": {
-        "en": "Longitude used for the demo weather sensor.",
-        "fr": "Longitude utilisée par le capteur météo de démonstration."
+      "key": "gateway_euid",
+      "type": "string",
+      "label": {
+        "en": "Gateway EUID",
+        "fr": "EUID de la passerelle",
+        "de": "EUID des Gateways",
+        "es": "EUID de la pasarela"
       },
-      "placeholder": { "en": "e.g. 2.3522", "fr": "ex. 2.3522" },
+      "description": {
+        "en": "Printed under the gateway (16 characters, often starting with 001E5E).",
+        "fr": "Imprimé sous la passerelle (16 caractères, souvent 001E5E…).",
+        "de": "Auf der Unterseite des Gateways (16 Zeichen, oft 001E5E…).",
+        "es": "Impreso bajo la pasarela (16 caracteres, a menudo 001E5E…)."
+      },
+      "placeholder": {
+        "en": "e.g. 001E5E0D32906128",
+        "fr": "ex. 001E5E0D32906128",
+        "de": "z. B. 001E5E0D32906128",
+        "es": "p. ej. 001E5E0D32906128"
+      },
       "required": true,
-      "default": 2.3522,
-      "min": -180,
-      "max": 180
-    },
-    {
-      "key": "unit",
-      "type": "select",
-      "label": { "en": "Temperature unit", "fr": "Unité de température" },
-      "required": false,
-      "default": "celsius",
-      "options": [
-        { "value": "celsius", "label": { "en": "Celsius", "fr": "Celsius" } },
-        { "value": "fahrenheit", "label": { "en": "Fahrenheit", "fr": "Fahrenheit" } }
-      ]
+      "default": ""
     },
     {
       "key": "poll_frequency",
       "type": "number",
-      "label": { "en": "Refresh interval (s)", "fr": "Intervalle de rafraîchissement (s)" },
+      "label": {
+        "en": "Refresh interval (s)",
+        "fr": "Intervalle de rafraîchissement (s)",
+        "de": "Aktualisierungsintervall (s)",
+        "es": "Intervalo de actualización (s)"
+      },
       "description": {
-        "en": "How often sensors are polled, in seconds (one minute minimum).",
-        "fr": "Fréquence d'interrogation des capteurs, en secondes (une minute minimum)."
+        "en": "How often the gateway is read, in seconds (one minute minimum).",
+        "fr": "Fréquence de lecture de la passerelle, en secondes (une minute minimum).",
+        "de": "Wie oft das Gateway gelesen wird, in Sekunden (mindestens eine Minute).",
+        "es": "Frecuencia de lectura de la pasarela, en segundos (mínimo un minuto)."
       },
       "required": false,
-      "default": 300,
+      "default": 60,
       "min": 60,
       "max": 3600
     }
   ],
   "actions": [
     {
-      "key": "test_weather",
-      "label": { "en": "Test the weather provider", "fr": "Tester le fournisseur météo" },
+      "key": "test_connection",
+      "label": {
+        "en": "Test the gateway connection",
+        "fr": "Tester la connexion à la passerelle",
+        "de": "Gateway-Verbindung testen",
+        "es": "Probar la conexión con la pasarela"
+      },
       "timeout_seconds": 30
-    },
-    {
-      "key": "identify",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "fields": [
-        {
-          "key": "device",
-          "type": "select",
-          "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
-          "required": true
-        }
-      ]
     }
   ],
   "scene_triggers": [
     {
-      "key": "motion_detected",
-      "label": { "en": "Motion detected", "fr": "Mouvement détecté" },
+      "key": "heating_changed",
+      "label": {
+        "en": "Heating started or stopped",
+        "fr": "Chauffage démarré ou arrêté",
+        "de": "Heizung gestartet oder gestoppt",
+        "es": "Calefacción iniciada o detenida"
+      },
       "description": {
-        "en": "A demo motion sensor saw a person or an animal move.",
-        "fr": "Un détecteur de démonstration a vu bouger une personne ou un animal."
+        "en": "A thermostat started or stopped calling for heat.",
+        "fr": "Un thermostat a commencé ou cessé de demander de la chaleur.",
+        "de": "Ein Thermostat fordert Wärme an oder nicht mehr.",
+        "es": "Un termostato empezó o dejó de pedir calor."
       },
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Sensor", "fr": "Détecteur" }
-        },
-        {
-          "key": "target",
-          "type": "multi_select",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" },
-          "options": [
-            { "value": "person", "label": { "en": "Person", "fr": "Personne" } },
-            { "value": "animal", "label": { "en": "Animal", "fr": "Animal" } }
-          ]
+          "label": {
+            "en": "Thermostat",
+            "fr": "Thermostat",
+            "de": "Thermostat",
+            "es": "Termostato"
+          }
         }
       ],
       "variables": [
         {
-          "key": "target",
+          "key": "heating",
+          "type": "boolean",
+          "label": {
+            "en": "Heating",
+            "fr": "Chauffage",
+            "de": "Heizung",
+            "es": "Calefacción"
+          }
+        },
+        {
+          "key": "temperature",
+          "type": "number",
+          "label": {
+            "en": "Room temperature",
+            "fr": "Température de la pièce",
+            "de": "Raumtemperatur",
+            "es": "Temperatura de la habitación"
+          }
+        }
+      ]
+    },
+    {
+      "key": "device_offline",
+      "label": {
+        "en": "Device offline",
+        "fr": "Appareil hors ligne",
+        "de": "Gerät offline",
+        "es": "Dispositivo sin conexión"
+      },
+      "description": {
+        "en": "A device lost the connection with the gateway.",
+        "fr": "Un appareil a perdu la connexion avec la passerelle.",
+        "de": "Ein Gerät hat die Verbindung zum Gateway verloren.",
+        "es": "Un dispositivo perdió la conexión con la pasarela."
+      },
+      "fields": [
+        {
+          "key": "device",
+          "type": "select",
+          "source": "devices",
+          "label": {
+            "en": "Device",
+            "fr": "Appareil",
+            "de": "Gerät",
+            "es": "Dispositivo"
+          }
+        }
+      ],
+      "variables": [
+        {
+          "key": "name",
           "type": "string",
-          "label": { "en": "What moved", "fr": "Ce qui a bougé" }
+          "label": {
+            "en": "Device name",
+            "fr": "Nom de l'appareil",
+            "de": "Gerätename",
+            "es": "Nombre del dispositivo"
+          }
         }
       ]
     }
   ],
   "scene_actions": [
     {
-      "key": "identify_device",
-      "label": { "en": "Identify a device", "fr": "Identifier un appareil" },
-      "description": {
-        "en": "Make a device signal itself (the demo light blinks).",
-        "fr": "Fait se signaler un appareil (la lampe de démonstration clignote)."
+      "key": "set_target_temperature",
+      "label": {
+        "en": "Set a thermostat's target temperature",
+        "fr": "Régler la consigne d'un thermostat",
+        "de": "Solltemperatur eines Thermostats einstellen",
+        "es": "Ajustar la consigna de un termostato"
       },
-      "timeout_seconds": 15,
+      "description": {
+        "en": "Sets the setpoint, rounded to 0.5 °C within the thermostat range.",
+        "fr": "Règle la consigne, arrondie à 0,5 °C dans la plage du thermostat.",
+        "de": "Stellt den Sollwert ein, auf 0,5 °C gerundet.",
+        "es": "Ajusta la consigna, redondeada a 0,5 °C."
+      },
+      "timeout_seconds": 20,
       "fields": [
         {
           "key": "device",
           "type": "select",
           "source": "devices",
-          "label": { "en": "Device", "fr": "Appareil" },
+          "label": {
+            "en": "Thermostat",
+            "fr": "Thermostat",
+            "de": "Thermostat",
+            "es": "Termostato"
+          },
           "required": true
+        },
+        {
+          "key": "temperature",
+          "type": "number",
+          "label": {
+            "en": "Temperature (°C)",
+            "fr": "Température (°C)",
+            "de": "Temperatur (°C)",
+            "es": "Temperatura (°C)"
+          },
+          "required": true,
+          "default": 20,
+          "min": 5,
+          "max": 35
         }
       ],
       "outputs": [
         {
-          "key": "signalled",
-          "type": "boolean",
-          "label": { "en": "Device signalled", "fr": "Appareil signalé" }
+          "key": "target_temperature",
+          "type": "number",
+          "label": {
+            "en": "Applied setpoint",
+            "fr": "Consigne appliquée",
+            "de": "Angewendeter Sollwert",
+            "es": "Consigna aplicada"
+          }
+        }
+      ]
+    },
+    {
+      "key": "refresh_gateway",
+      "label": {
+        "en": "Refresh the gateway now",
+        "fr": "Actualiser la passerelle maintenant",
+        "de": "Gateway jetzt aktualisieren",
+        "es": "Actualizar la pasarela ahora"
+      },
+      "description": {
+        "en": "Reads every device of the gateway immediately.",
+        "fr": "Lit tout de suite tous les appareils de la passerelle.",
+        "de": "Liest sofort alle Geräte des Gateways.",
+        "es": "Lee de inmediato todos los dispositivos de la pasarela."
+      },
+      "timeout_seconds": 20,
+      "fields": [],
+      "outputs": [
+        {
+          "key": "device_count",
+          "type": "number",
+          "label": {
+            "en": "Devices read",
+            "fr": "Appareils lus",
+            "de": "Gelesene Geräte",
+            "es": "Dispositivos leídos"
+          }
         }
       ]
     }
   ],
   "widgets": [
     {
-      "key": "demo_status",
-      "label": { "en": "Demo status", "fr": "État de la démo" },
-      "description": {
-        "en": "Live temperature and plug power, plug connection and observed location.",
-        "fr": "Température et puissance en direct, connexion de la prise, position observée."
+      "key": "salus_overview",
+      "label": {
+        "en": "Salus overview",
+        "fr": "Vue d'ensemble Salus",
+        "de": "Salus-Übersicht",
+        "es": "Resumen Salus"
       },
-      "icon": "activity",
-      "action_timeout_seconds": 15
+      "description": {
+        "en": "Gateway connection, device count, heating state and room temperatures.",
+        "fr": "Connexion de la passerelle, appareils, chauffage et températures.",
+        "de": "Gateway-Verbindung, Geräte, Heizung und Raumtemperaturen.",
+        "es": "Conexión de la pasarela, dispositivos, calefacción y temperaturas."
+      },
+      "icon": "thermometer",
+      "action_timeout_seconds": 20
     }
   ]
 }

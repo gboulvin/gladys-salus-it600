@@ -1,153 +1,196 @@
 // -----------------------------------------------------------------------------
-// Device registry.
+// Gateway session + device registry.
 //
-// Add or remove device types here. Each device lives in its own file and
-// exposes the same shape:
-//   - key                        : short identifier (used in logs)
-//   - deviceExternalId(gladys)   : the device external_id (for dispatch)
-//   - buildDevice(gladys, config): the discovery payload sent to Gladys. Every
-//     feature carries `name`, `min`, `max`, `read_only` and `has_feedback`,
-//     even a text or image one (min: 0, max: 0): see switchDevice.js
-//   - onPoll(gladys, config)      (optional): periodic read, for a device
-//     published with a `poll_frequency` (see createPoller below)
-//   - onSetValue(gladys, {...})   (optional): run a user command
-//   - onGetImage(gladys, {...})   (optional): fresh camera capture, resolved
-//     as an `image/jpg;base64,...` string (cameras only)
-//   - startPush(gladys, config)   (optional): subscribe to a real-time stream
-//   - transport(gladys, config)   (optional): effective transport of the
-//     device, shown as a badge in Gladys. Either a plain string ('local' |
-//     'cloud' | 'unreachable') or an object `{ transport, degraded, message }`
-//     to also flag the "works, but not nominal" state (orange dot + tooltip)
-//   - identify(gladys, {...})     (optional): make the physical device signal
-//     itself (blink...), used by the `identify` manifest action
-//   - actions                     (optional): manifest action handlers, keyed
-//     by the action `key` declared in gladys-assistant-integration.json
-//   - sceneTriggers               (optional): keys of the manifest
-//     `scene_triggers` the device fires with `gladys.publishSceneEvent`
+// Unlike a template with fixed devices, the devices of this integration are the
+// ones the Salus gateway reports: `createGateway` reads them, keeps the last
+// snapshot, turns it into Gladys payloads and states, and fires the scene
+// triggers when the snapshot changes. Each device type lives in its own file
+// (thermostat.js, plug.js, shutter.js) with the same shape:
+//   - kind                       : the parsed device `kind` it handles
+//   - buildDevice(gladys, device): discovery payload
+//   - states(gladys, device)     : the states to publish
+//   - command(device, key, value): `{ payload }` to write for a feature key
 // -----------------------------------------------------------------------------
 
-import { DEVICE_POLL_FREQUENCIES } from '@gladysassistant/integration-sdk';
-import { weatherStation } from './weatherStation.js';
-import { switchDevice } from './switchDevice.js';
-import { light } from './light.js';
+import { DEVICE_POLL_FREQUENCIES, createLogger } from '@gladysassistant/integration-sdk';
+import { SalusClient } from '../salus/client.js';
+import { parseDevices } from '../salus/parse.js';
+import { thermostat } from './thermostat.js';
 import { plug } from './plug.js';
-import { motionSensor } from './motionSensor.js';
-import { camera } from './camera.js';
+import { shutter } from './shutter.js';
 
-export const DEVICE_BLUEPRINTS = [weatherStation, switchDevice, light, plug, motionSensor, camera];
+const logger = createLogger({ name: 'gateway' });
 
-// Every scene trigger key the devices fire: each one must be declared in the
-// manifest `scene_triggers` field, or the core answers 404 (see the tests).
-export const SCENE_TRIGGER_KEYS = DEVICE_BLUEPRINTS.flatMap((bp) => bp.sceneTriggers ?? []);
+export const BLUEPRINTS = [thermostat, plug, shutter];
 
-/**
- * Build the discovery payload for Gladys (all devices).
- */
-export function buildDiscoveredDevices(gladys, config) {
-  return DEVICE_BLUEPRINTS.map((bp) => bp.buildDevice(gladys, config));
-}
+// Scene triggers fired by the gateway session (declared in the manifest).
+export const HEATING_CHANGED_TRIGGER = 'heating_changed';
+export const DEVICE_OFFLINE_TRIGGER = 'device_offline';
+export const SCENE_TRIGGER_KEYS = [HEATING_CHANGED_TRIGGER, DEVICE_OFFLINE_TRIGGER];
 
-/**
- * Find the blueprint that owns a given device, from its external_id
- * (used to route onPoll / onSetValue / onGetImage to the right device).
- */
-export function findBlueprintByDevice(gladys, device) {
-  return DEVICE_BLUEPRINTS.find((bp) => bp.deviceExternalId(gladys) === device.external_id);
-}
+const blueprintOf = (device) => BLUEPRINTS.find((bp) => bp.kind === device.kind);
 
-// Gladys' poll ticks drift by a few milliseconds: a read due within the next
-// half-minute runs now, so a 300 s interval does not slip to 360 s.
+// Gladys' poll ticks drift a little: a refresh due within the next half-minute
+// runs now, so a 300 s interval does not slip to 360 s.
 const POLL_TOLERANCE_MS = DEVICE_POLL_FREQUENCIES.EVERY_MINUTES / 2;
+// A device polled right after its siblings reuses their refresh.
+const STATE_HEARTBEAT_MS = 30 * 60 * 1000;
 
-/**
- * Create the `onPoll` dispatcher: route the poll to the owner blueprint, at
- * the refresh interval the user chose (`poll_frequency` config, in seconds).
- *
- * Gladys polls a device at a fixed pace, read once when the device is
- * created and at most once a minute (DEVICE_POLL_FREQUENCIES). The polled
- * devices declare that minute, and the slower interval of the config is
- * applied here by skipping the polls in between: the user can change it at
- * any time, without re-creating the devices.
- *
- * Resolves `true` when the device was read, `false` when the poll was
- * skipped. A read that throws is retried at the next poll.
- */
-export function createPoller() {
-  const lastReads = new Map();
-  return async function pollDevice(gladys, device, config) {
-    const blueprint = findBlueprintByDevice(gladys, device);
-    if (!blueprint || typeof blueprint.onPoll !== 'function') {
-      return false;
+export function createGateway(gladys, { fetchImpl } = {}) {
+  let config = null;
+  let client = null;
+  // external_id -> parsed device
+  let snapshot = new Map();
+  let lastRefresh = 0;
+  // true / false after the first read, null before.
+  let reachable = null;
+
+  const externalIdOf = (device) =>
+    gladys.externalIds(blueprintOf(device).kind, device.platformId).device;
+
+  function requireClient() {
+    if (!client) {
+      throw new Error('Gateway not configured: fill in its IP address and EUID.');
     }
-    const now = Date.now();
-    const lastRead = lastReads.get(device.external_id);
-    if (
-      lastRead !== undefined &&
-      now - lastRead < config.poll_frequency * 1000 - POLL_TOLERANCE_MS
-    ) {
-      return false;
+    return client;
+  }
+
+  async function fireEvents(previous, next) {
+    // First read after a (re)start: nothing to compare with, no event.
+    if (previous.size === 0) {
+      return;
     }
-    await blueprint.onPoll(gladys, config);
-    lastReads.set(device.external_id, now);
-    return true;
-  };
-}
-
-/**
- * Build the `publishTransports` payload: one entry per blueprint that reports
- * its effective transport (dual-channel devices). Devices with a single,
- * obvious channel simply do not implement `transport()`.
- *
- * A blueprint returns either a plain transport string, or an object
- * `{ transport, degraded, message }` when it needs to flag a degraded state
- * (SDK v0.7+): "it works, but not in the nominal mode" — e.g. local preferred
- * but refused, falling back to cloud. Entries WITHOUT `degraded` clear a
- * previously published degraded state, so nominal blueprints have nothing
- * special to do.
- */
-export function buildTransportEntries(gladys, config) {
-  return DEVICE_BLUEPRINTS.filter((bp) => typeof bp.transport === 'function').map((bp) => {
-    const reported = bp.transport(gladys, config);
-    const entry = typeof reported === 'string' ? { transport: reported } : reported;
-    return { external_id: bp.deviceExternalId(gladys), ...entry };
-  });
-}
-
-/**
- * Make a device signal itself (blink...) so the user can spot it among
- * identical hardware. Resolves `false` when the device has no way to.
- *
- * Written once, reached from three surfaces: the `identify` manifest action
- * (Configuration screen), the `identify_device` scene action (src/scenes.js)
- * and the button of the `demo_status` dashboard widget (src/widgets.js).
- */
-export async function signalDevice(gladys, externalId, config) {
-  const blueprint = findBlueprintByDevice(gladys, { external_id: externalId });
-  if (!blueprint || typeof blueprint.identify !== 'function') {
-    return false;
+    for (const [externalId, device] of next) {
+      const before = previous.get(externalId);
+      if (!before) {
+        continue;
+      }
+      try {
+        if (device.kind === 'thermostat' && before.heating !== device.heating) {
+          await gladys.publishSceneEvent(HEATING_CHANGED_TRIGGER, {
+            device: externalId,
+            heating: device.heating,
+            temperature: device.temperature,
+          });
+        }
+        if (before.online && !device.online) {
+          await gladys.publishSceneEvent(DEVICE_OFFLINE_TRIGGER, {
+            device: externalId,
+            name: device.name,
+          });
+        }
+      } catch (err) {
+        logger.error('Scene event publication failed', err);
+      }
+    }
   }
-  await blueprint.identify(gladys, { config });
-  return true;
-}
 
-/**
- * Handler of the `identify` manifest action: make the chosen device signal
- * itself, and say so under the button.
- *
- * `externalId` comes from the action's dynamic select (`"source": "devices"`
- * in the manifest): the Configuration screen populates the options with the
- * integration's OWN created devices (label = device name, value =
- * external_id), so the user never copies an identifier by hand.
- */
-export async function identifyDevice(gladys, externalId, config) {
-  if (!(await signalDevice(gladys, externalId, config))) {
-    return {
-      en: 'This device has no way to signal itself.',
-      fr: 'Cet appareil ne peut pas se signaler.',
-    };
+  async function publishStates() {
+    const states = [...snapshot.values()]
+      .filter((device) => device.online)
+      .flatMap((device) => blueprintOf(device).states(gladys, device));
+    if (states.length > 0) {
+      await gladys.publishChangedStates(states, { heartbeat: STATE_HEARTBEAT_MS });
+    }
   }
-  return {
-    en: 'Look around: the device is signalling itself.',
-    fr: "Regardez autour de vous : l'appareil se signale.",
+
+  const api = {
+    configure(newConfig) {
+      config = newConfig;
+      const { gateway_host: host, gateway_euid: euid } = newConfig;
+      client = host && euid ? new SalusClient({ host, euid, fetchImpl }) : null;
+      snapshot = new Map();
+      lastRefresh = 0;
+      reachable = null;
+    },
+
+    get configured() {
+      return client !== null;
+    },
+
+    /** Did the last read of the gateway succeed? null before any read. */
+    get reachable() {
+      return reachable;
+    },
+
+    devices() {
+      return [...snapshot.entries()].map(([externalId, device]) => ({ externalId, ...device }));
+    },
+
+    /** Read the gateway; publish the states and fire the triggers. */
+    async refresh() {
+      const gw = requireClient();
+      let fresh;
+      try {
+        const raw = await gw.readAll();
+        // The "readall" answer can be stale: read the supported devices again.
+        const supported = raw.filter((item) => item.sIT600TH || item.sLevelS || item.sOnOffS);
+        fresh = await gw.readDevices(supported);
+      } catch (err) {
+        reachable = false;
+        throw err;
+      }
+      reachable = true;
+      const next = new Map();
+      for (const device of parseDevices(fresh)) {
+        next.set(externalIdOf(device), device);
+      }
+      const previous = snapshot;
+      snapshot = next;
+      lastRefresh = Date.now();
+      await publishStates();
+      await fireEvents(previous, next);
+      return api.devices();
+    },
+
+    async discover() {
+      await api.refresh();
+      return [...snapshot.values()].map((device) =>
+        blueprintOf(device).buildDevice(gladys, device),
+      );
+    },
+
+    /** onPoll: refresh unless a recent read is enough. Resolves true if read. */
+    async poll() {
+      const interval = (config?.poll_frequency ?? 60) * 1000;
+      if (Date.now() - lastRefresh < interval - POLL_TOLERANCE_MS) {
+        return false;
+      }
+      await api.refresh();
+      return true;
+    },
+
+    async setValue(device, feature, value) {
+      const gw = requireClient();
+      if (!snapshot.has(device.external_id)) {
+        await api.refresh();
+      }
+      const parsed = snapshot.get(device.external_id);
+      if (!parsed) {
+        throw new Error(`Unknown device ${device.external_id}`);
+      }
+      // The feature key is the last segment of its external_id.
+      const featureKey = feature.external_id.split(':').pop();
+      const command = blueprintOf(parsed).command(parsed, featureKey, value);
+      if (!command) {
+        throw new Error(`No command for ${feature.external_id}`);
+      }
+      await gw.write(parsed.data, command.payload);
+      // Read back what the gateway actually did.
+      await api.refresh();
+    },
+
+    /** Change the setpoint of a thermostat by its external_id (scene action). */
+    async setTargetTemperature(externalId, temperature) {
+      const parsed = snapshot.get(externalId) ?? (await api.refresh(), snapshot.get(externalId));
+      if (!parsed || parsed.kind !== 'thermostat') {
+        throw new Error(`${externalId} is not a thermostat of the gateway`);
+      }
+      const command = thermostat.command(parsed, 'target-temperature', temperature);
+      await requireClient().write(parsed.data, command.payload);
+      await api.refresh();
+      return snapshot.get(externalId).target;
+    },
   };
+  return api;
 }
